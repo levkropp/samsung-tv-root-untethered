@@ -1,0 +1,9 @@
+{
+  "id": "hosts-block",
+  "name": "Pin the telemetry upload host to loopback via /etc/hosts",
+  "version": "1.0.0",
+  "description": "Bind-mounts a generated hosts file over /etc/hosts that resolves lcprd1.samsungcloudsolution.net - the host data-service POSTs MonitorData.txt bodies to - to 127.0.0.1, ahead of any nameserver, including the 8.8.8.8 fallback that lets the set route around LAN DNS filtering. The rootfs is read-only so the vendor file is never written; the base is re-copied from the image every boot (it carries BALLIE_* internal entries that a rewritten file would lose), the result is validated for a localhost entry and a non-decreasing line count before it is mounted, and a mount is kernel state, so a power cycle removes it - the failure mode is telemetry resuming, not an unbootable set. No caching resolver exists on this image and libnss_files re-reads per lookup, so no flush and no service restart is needed.",
+  "author": "levkropp",
+  "scripts": { "boot": "boot.sh" },
+  "minAgent": "4"
+}
