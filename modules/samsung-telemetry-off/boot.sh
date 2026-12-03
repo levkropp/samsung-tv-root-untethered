@@ -27,6 +27,17 @@
 #   launch/s. It is deactivated in pkgmgr instead: amd refuses the launch
 #   before forking, so no stop is seen. The binary stays in place so a
 #   re-enabled app idles instead of looping.
+# - acr, bixby-prov, cis-api-service-app and ssoservice are deactivated
+#   the same way (1.2.7). Their package rows carry app_autorestart=true,
+#   so amd relaunched each one within a second of every kill and the
+#   watchdog killed all four every 30 s, for ever (seen on an S95F,
+#   T-RSMFDEUC-0090: a 12 MB watchdog log after two weeks). The vendor
+#   units that launch them through app_launcher are masked as well, since
+#   ssoservice.service (Restart=on-failure, RestartSec=3) would otherwise
+#   retry the refused launch in a loop, and its .busname unit starts it on
+#   any D-Bus call. bixby-prov also gets its vendor opt-out file.
+#   ssoservice is the Samsung account service: with it off, anything that
+#   needs the account fails instead of starting it on demand.
 # NEVER match our own shell: collect PIDs first, then kill excluding $$,
 # PID 1 and the launchpad pool. (pkill -f once matched the runner's own
 # sh -c cmdline and cut its own transport mid-run.)
@@ -45,6 +56,8 @@
 # services stopped; revival needs a reboot) - or toggle in the manager.
 # Undo units (run once as root): systemctl unmask --runtime <unit>
 # Undo voice-app (persistent): pkgcmd -A -t app -n org.tizen.voice-app --uid 5001
+# The four apps deactivated since 1.2.7 are recorded in $DEACTIVATED and
+# re-activated by the next boot with the module disabled.
 #
 # Stops are queued with --no-block: the module loop runs inside the boot
 # agent's sdb session, and a blocking stop on a unit that is still
@@ -54,6 +67,9 @@
 MODULE_DIR=${MODULE_DIR:-/opt/usr/share/selfroot/modules/samsung-telemetry-off}
 EVIDENCE=${EVIDENCE:-/home/owner/share/tmp/sdk_tools/selfroot-evidence}
 UI=/home/owner/share/tmp/sdk_tools/selfroot-ui/modules
+# App ids this module deactivated, one per line, so disabling it can undo them.
+DEACTIVATED=/opt/usr/share/selfroot/.samsung-telemetry-off-deactivated-apps
+AUTORESTART_APPS="com.samsung.tv.acr com.samsung.tv.bixby-prov com.samsung.tv.cis-api-service-app org.tizen.ssoservice"
 chsmack -r -a 'User::App::Shared' /opt/usr/share/selfroot/modules 2>/dev/null
 
 # 1.2.3 cleanup: remove the legacy hijack unit on upgrade. /run is tmpfs, so
@@ -65,13 +81,20 @@ systemctl reset-failed tvroot-hijack.service >/dev/null 2>&1
 
 if [ -s "$UI/disabled/samsung-telemetry-off" ] || { [ -f "$MODULE_DIR/disabled" ] && [ ! -s "$UI/enabled/samsung-telemetry-off" ]; }; then
     systemctl stop tvroot-watchdog.service tvroot-hijack.service >/dev/null 2>&1
+    if [ -s "$DEACTIVATED" ]; then
+        while IFS= read -r a; do
+            case "$a" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
+            pkgcmd -A -t app -n "$a" --uid 5001 >/dev/null 2>&1 && echo "re-activated $a"
+        done < "$DEACTIVATED"
+        rm -f "$DEACTIVATED"
+    fi
     exit 0
 fi
 
 # vendor opt-out switches (negated ConditionPathExists - persistent).
 OPTOUT=/opt/usr/share/systemd/system
 mkdir -p $OPTOUT 2>/dev/null
-for o in bms org.tizen.voice-app com.samsung.tv.ondevice-voice; do
+for o in bms org.tizen.voice-app com.samsung.tv.ondevice-voice com.samsung.tv.bixby-prov; do
     touch $OPTOUT/$o 2>/dev/null
 done
 # (Also found, unused: bms honors /run/user/5001/bms_block, creatable
@@ -90,6 +113,24 @@ for p in bms.path \
          slive-provider-daemon.path; do
     systemctl mask --runtime "$p" >/dev/null 2>&1
     systemctl stop --no-block "$p" >/dev/null 2>&1
+done
+# launchers of the auto-restarting apps (see header): each unit only runs
+# app_launcher -s <app id>, which the deactivation below makes fail.
+for u in com.samsung.tv.bixby-prov.path \
+         com.samsung.tv.bixby-prov.service \
+         com.samsung.tv.cis-api-service-app.service \
+         org.tizen.tv.ssoservice.server.busname \
+         org.tizen.ssoservice.service; do
+    systemctl mask --runtime "$u" >/dev/null 2>&1
+    systemctl stop --no-block "$u" >/dev/null 2>&1
+done
+# Deactivate before the sweep below kills them, so amd refuses the
+# auto-restart instead of forking a new process.
+for a in $AUTORESTART_APPS; do
+    if pkgcmd -D -t app -n "$a" --uid 5001 >/dev/null 2>&1; then
+        echo "deactivated $a"
+        grep -qx "$a" "$DEACTIVATED" 2>/dev/null || echo "$a" >> "$DEACTIVATED"
+    fi
 done
 # voice-app: deactivate, and undo the rename done by <= 1.2.5 (see header).
 pkgcmd -D -t app -n org.tizen.voice-app --uid 5001 >/dev/null 2>&1 && echo "deactivated org.tizen.voice-app"
