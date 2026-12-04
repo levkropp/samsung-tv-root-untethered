@@ -34,7 +34,9 @@ four files in one directory on the TV, byte-exact (base64, see the
 [hook README](../../modules/at-hub-persistence/README.md#deploying-files-through-the-host-cli)):
 
 - `org.tvroot.manager.dll` and `org.tvroot.manager.runtimeconfig.json` from the build
-- `tizen-manifest.xml` and `icon.png` from this directory
+- `tizen-manifest.xml` from this directory
+- `icon.png`: a copy of [`docs/assets/tvroot-manager-icon.png`](../../docs/assets/tvroot-manager-icon.png)
+  (binary files are only allowed under `docs/assets/`), or any PNG of your own
 
 then, as root:
 
