@@ -38,6 +38,10 @@
 #   any D-Bus call. bixby-prov also gets its vendor opt-out file.
 #   ssoservice is the Samsung account service: with it off, anything that
 #   needs the account fails instead of starting it on demand.
+# - data-service's two .busname units are masked too (1.2.7). Left
+#   active, calls to org.tizen.tv.logger hung instead of failing:
+#   hdmicec-service logs each volume key with a synchronous call there,
+#   so CEC volume steps were 3 s apart (seen on an S95F, T-RSMFDEUC-0090).
 # NEVER match our own shell: collect PIDs first, then kill excluding $$,
 # PID 1 and the launchpad pool. (pkill -f once matched the runner's own
 # sh -c cmdline and cut its own transport mid-run.)
@@ -111,6 +115,15 @@ for o in bms org.tizen.voice-app com.samsung.tv.ondevice-voice com.samsung.tv.bi
 done
 # (Also found, unused: bms honors /run/user/5001/bms_block, creatable
 # even without root.)
+# data-service owns org.tizen.tv.logger and org.tizen.tv.dataservice. With
+# the service masked, their .busname units stay "running" with nothing
+# behind them, so every caller blocks until its D-Bus timeout. Masked and
+# stopped, the names are gone and callers get an error at once.
+for b in org.tizen.tv.logger.busname \
+         org.tizen.tv.dataservice.busname; do
+    systemctl mask --runtime "$b" >/dev/null 2>&1
+    systemctl stop --no-block "$b" >/dev/null 2>&1
+done
 for u in data-service \
          pushd \
          bms \
