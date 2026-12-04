@@ -6,6 +6,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>netcoreapp3.1</TargetFramework>
+    <!-- Newer TVs ship a net6.0 framework (S95F): build with -p:TvTfm=net6.0 -->
+    <TargetFramework Condition="'$(TvTfm)' != ''">$(TvTfm)</TargetFramework>
     <!-- The assembly name must match the app whose slot this agent occupies.
          Squatting com.samsung.tv.ghservice; use your own appid for a clean install. -->
     <AssemblyName>com.samsung.tv.ghservice</AssemblyName>
@@ -17,6 +19,13 @@
     <DebugType>none</DebugType>
     <LangVersion>8.0</LangVersion>
     <TvFrameworkDir>$(TV_FRAMEWORK_DIR)</TvFrameworkDir>
+  </PropertyGroup>
+  <!-- Standalone manager: screens only, own app id, no root chain.
+         dotnet build -c Release -p:Standalone=true [-p:ManagerAppId=org.tvroot.manager] -->
+  <PropertyGroup Condition="'$(Standalone)' == 'true'">
+    <ManagerAppId Condition="'$(ManagerAppId)' == ''">org.tvroot.manager</ManagerAppId>
+    <AssemblyName>$(ManagerAppId)</AssemblyName>
+    <DefineConstants>$(DefineConstants);STANDALONE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />

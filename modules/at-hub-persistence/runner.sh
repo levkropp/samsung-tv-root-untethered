@@ -9,7 +9,8 @@
 # dir, UI override snapshot, then every enabled module's boot.sh.
 MOD=/opt/usr/share/selfroot/modules/at-hub-persistence
 EV=${EVIDENCE:-/home/owner/share/tmp/sdk_tools/selfroot-evidence}
-UI_MODS=/home/owner/share/tmp/sdk_tools/selfroot-ui/modules
+UI_ROOT=/home/owner/share/tmp/sdk_tools/selfroot-ui
+UI_MODS=$UI_ROOT/modules
 UI_STATE=/tmp/selfroot-module-state
 BOOT_TS=$(date '+%Y-%m-%d %H:%M:%S')
 
@@ -47,9 +48,34 @@ chmod 0777 "$UI_MODS" "$UI_MODS/enabled" "$UI_MODS/disabled" 2>/dev/null
 chsmack -r -a _ "$UI_MODS" 2>/dev/null
 # Markers must stay User::App::Shared or the manager (User::Pkg::*) cannot
 # toggle them (UnauthorizedAccessException).
-for marker in "$UI_MODS"/enabled/* "$UI_MODS"/disabled/*; do
+for marker in "$UI_ROOT"/safe-mode "$UI_MODS"/enabled/* "$UI_MODS"/disabled/*; do
     [ -f "$marker" ] && chsmack -a 'User::App::Shared' "$marker" 2>/dev/null
 done
+# The directories too: creating or deleting a marker (a module toggled for
+# the first time, the safe-mode file) needs write on the directory label.
+# Transmute, so what the manager creates stays User::App::Shared.
+for d in "$UI_ROOT" "$UI_MODS" "$UI_MODS/enabled" "$UI_MODS/disabled"; do
+    chsmack -a 'User::App::Shared' -t "$d" 2>/dev/null
+done
+# The manager reads modules.log and the module logs; they carry this
+# runner's label unless relabeled (existing files keep it across boots).
+share_logs() {
+    for l in "$EV"/modules.log "$EV"/module-*.log; do
+        [ -f "$l" ] && chsmack -a 'User::App::Shared' "$l" 2>/dev/null
+    done
+}
+
+# Safe mode: the flag file, or the manager's STATUS-page toggle, skips every
+# module (the bridge included) for this boot. Undo it from the manager, or
+# rm the file from an sdb shell (the directory is world-writable).
+SAFE=""
+[ -f /opt/usr/share/selfroot/safe-mode ] && SAFE="flag file"
+[ -f "$UI_ROOT/safe-mode" ] && SAFE="manager toggle"
+if [ -n "$SAFE" ]; then
+    echo "$(date) safe mode ($SAFE) - modules skipped" >> "$EV/modules.log"
+    share_logs
+    exit 0
+fi
 rm -rf "$UI_STATE"
 mkdir -p "$UI_STATE/enabled" "$UI_STATE/disabled"
 for state in enabled disabled; do
@@ -92,5 +118,6 @@ if [ -d "$MODS" ]; then
         echo "$(date) $mid exit=$?" >> "$EV/modules.log"
     done
 fi
+share_logs
 sync
 exit 0
