@@ -1,8 +1,8 @@
 {
   "id": "samsung-telemetry-off",
   "name": "Disable Samsung telemetry, ACR, voice and account services",
-  "version": "1.2.6",
-  "description": "Masks data-service/pushd/bms/appbinary-manager units, plants vendor opt-out switches, kills the ACR service app, Bixby/voice stack, SSO and CIS processes at every boot, and supervises a 30s watchdog. Disable via the manager or the disabled flag; revival needs a reboot.",
+  "version": "1.2.7",
+  "description": "Masks data-service/pushd/bms/appbinary-manager units, plants vendor opt-out switches, deactivates the auto-restarting ACR, Bixby provisioning, CIS API and SSO service apps and masks their launcher units, kills the rest of the Bixby/voice stack at every boot, and supervises a 30s watchdog. Disable via the manager or the disabled flag; revival needs a reboot.",
   "author": "levkropp",
   "scripts": { "boot": "boot.sh" },
   "minAgent": "4"

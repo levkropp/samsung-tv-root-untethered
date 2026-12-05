@@ -27,6 +27,21 @@
 #   launch/s. It is deactivated in pkgmgr instead: amd refuses the launch
 #   before forking, so no stop is seen. The binary stays in place so a
 #   re-enabled app idles instead of looping.
+# - acr, bixby-prov, cis-api-service-app and ssoservice are deactivated
+#   the same way (1.2.7). Their package rows carry app_autorestart=true,
+#   so amd relaunched each one within a second of every kill and the
+#   watchdog killed all four every 30 s, for ever (seen on an S95F,
+#   T-RSMFDEUC-0090: a 12 MB watchdog log after two weeks). The vendor
+#   units that launch them through app_launcher are masked as well, since
+#   ssoservice.service (Restart=on-failure, RestartSec=3) would otherwise
+#   retry the refused launch in a loop, and its .busname unit starts it on
+#   any D-Bus call. bixby-prov also gets its vendor opt-out file.
+#   ssoservice is the Samsung account service: with it off, anything that
+#   needs the account fails instead of starting it on demand.
+# - data-service's two .busname units are masked too (1.2.7). Left
+#   active, calls to org.tizen.tv.logger hung instead of failing:
+#   hdmicec-service logs each volume key with a synchronous call there,
+#   so CEC volume steps were 3 s apart (seen on an S95F, T-RSMFDEUC-0090).
 # NEVER match our own shell: collect PIDs first, then kill excluding $$,
 # PID 1 and the launchpad pool. (pkill -f once matched the runner's own
 # sh -c cmdline and cut its own transport mid-run.)
@@ -44,7 +59,12 @@
 # Disabled state: touch <module dir>/disabled (loops go dormant <30s,
 # services stopped; revival needs a reboot) - or toggle in the manager.
 # Undo units (run once as root): systemctl unmask --runtime <unit>
-# Undo voice-app (persistent): pkgcmd -A -t app -n org.tizen.voice-app --uid 5001
+# Undo voice-app (persistent): pkgcmd -A -t app -n org.tizen.voice-app --global
+# The four apps deactivated since 1.2.7 are recorded in $DEACTIVATED and
+# re-activated by the watchdog within 30 s of the module being disabled
+# (the boot runner skips a disabled module, so it cannot be done at boot;
+# the branch below only covers a manual run). Disabled with the watchdog
+# not running: pkgcmd -A -t app -n <appid> --global for each line.
 #
 # Stops are queued with --no-block: the module loop runs inside the boot
 # agent's sdb session, and a blocking stop on a unit that is still
@@ -54,6 +74,18 @@
 MODULE_DIR=${MODULE_DIR:-/opt/usr/share/selfroot/modules/samsung-telemetry-off}
 EVIDENCE=${EVIDENCE:-/home/owner/share/tmp/sdk_tools/selfroot-evidence}
 UI=/home/owner/share/tmp/sdk_tools/selfroot-ui/modules
+# App ids this module deactivated, one per line, so disabling it can undo them.
+DEACTIVATED=/opt/usr/share/selfroot/.samsung-telemetry-off-deactivated-apps
+AUTORESTART_APPS="com.samsung.tv.acr com.samsung.tv.bixby-prov com.samsung.tv.cis-api-service-app org.tizen.ssoservice"
+# pkgcmd -D/-A on one app id. Which flag takes effect depends on where the
+# module loop runs (measured on an S95F): from the AT-HUB hook, `--uid 5001`
+# reports ok and changes nothing and only `--global` flips app_disable; in
+# the boot agent's sdb session `--uid 5001` is the one that works. Try both.
+# Fails with "Failed to get appinfo" when the app is already in that state.
+app_state() {
+    pkgcmd "$1" -t app -n "$2" --global >/dev/null 2>&1 && return 0
+    pkgcmd "$1" -t app -n "$2" --uid 5001 >/dev/null 2>&1
+}
 chsmack -r -a 'User::App::Shared' /opt/usr/share/selfroot/modules 2>/dev/null
 
 # 1.2.3 cleanup: remove the legacy hijack unit on upgrade. /run is tmpfs, so
@@ -65,17 +97,33 @@ systemctl reset-failed tvroot-hijack.service >/dev/null 2>&1
 
 if [ -s "$UI/disabled/samsung-telemetry-off" ] || { [ -f "$MODULE_DIR/disabled" ] && [ ! -s "$UI/enabled/samsung-telemetry-off" ]; }; then
     systemctl stop tvroot-watchdog.service tvroot-hijack.service >/dev/null 2>&1
+    if [ -s "$DEACTIVATED" ]; then
+        while IFS= read -r a; do
+            case "$a" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
+            app_state -A "$a" && echo "re-activated $a"
+        done < "$DEACTIVATED"
+        rm -f "$DEACTIVATED"
+    fi
     exit 0
 fi
 
 # vendor opt-out switches (negated ConditionPathExists - persistent).
 OPTOUT=/opt/usr/share/systemd/system
 mkdir -p $OPTOUT 2>/dev/null
-for o in bms org.tizen.voice-app com.samsung.tv.ondevice-voice; do
+for o in bms org.tizen.voice-app com.samsung.tv.ondevice-voice com.samsung.tv.bixby-prov; do
     touch $OPTOUT/$o 2>/dev/null
 done
 # (Also found, unused: bms honors /run/user/5001/bms_block, creatable
 # even without root.)
+# data-service owns org.tizen.tv.logger and org.tizen.tv.dataservice. With
+# the service masked, their .busname units stay "running" with nothing
+# behind them, so every caller blocks until its D-Bus timeout. Masked and
+# stopped, the names are gone and callers get an error at once.
+for b in org.tizen.tv.logger.busname \
+         org.tizen.tv.dataservice.busname; do
+    systemctl mask --runtime "$b" >/dev/null 2>&1
+    systemctl stop --no-block "$b" >/dev/null 2>&1
+done
 for u in data-service \
          pushd \
          bms \
@@ -91,8 +139,26 @@ for p in bms.path \
     systemctl mask --runtime "$p" >/dev/null 2>&1
     systemctl stop --no-block "$p" >/dev/null 2>&1
 done
+# launchers of the auto-restarting apps (see header): each unit only runs
+# app_launcher -s <app id>, which the deactivation below makes fail.
+for u in com.samsung.tv.bixby-prov.path \
+         com.samsung.tv.bixby-prov.service \
+         com.samsung.tv.cis-api-service-app.service \
+         org.tizen.tv.ssoservice.server.busname \
+         org.tizen.ssoservice.service; do
+    systemctl mask --runtime "$u" >/dev/null 2>&1
+    systemctl stop --no-block "$u" >/dev/null 2>&1
+done
+# Deactivate before the sweep below kills them, so amd refuses the
+# auto-restart instead of forking a new process.
+for a in $AUTORESTART_APPS; do
+    if app_state -D "$a"; then
+        echo "deactivated $a"
+        grep -qx "$a" "$DEACTIVATED" 2>/dev/null || echo "$a" >> "$DEACTIVATED"
+    fi
+done
 # voice-app: deactivate, and undo the rename done by <= 1.2.5 (see header).
-pkgcmd -D -t app -n org.tizen.voice-app --uid 5001 >/dev/null 2>&1 && echo "deactivated org.tizen.voice-app"
+app_state -D org.tizen.voice-app && echo "deactivated org.tizen.voice-app"
 VA=/opt/usr/apps/org.tizen.voice-app/bin/voice-app
 [ -f "$VA.tvroot-disabled" ] && [ ! -e "$VA" ] && mv "$VA.tvroot-disabled" "$VA" 2>/dev/null && echo "restored $VA"
 # binary rename floor: voice binaries stay renamed so aul launches fail.
