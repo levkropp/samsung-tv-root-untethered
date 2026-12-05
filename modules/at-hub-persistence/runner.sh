@@ -85,11 +85,34 @@ for state in enabled disabled; do
     done
 done
 
+# One module's boot.sh, unless it is disabled (UI marker or its own flag;
+# an explicit UI enable beats the flag).
+MODS=/opt/usr/share/selfroot/modules
+run_module() {
+    mid=$1
+    m="$MODS/$mid/"
+    if [ -f "$UI_STATE/disabled/$mid" ] || { [ -f "$m/disabled" ] && [ ! -f "$UI_STATE/enabled/$mid" ]; }; then
+        echo "$(date) skip $mid (disabled)" >> "$EV/modules.log"
+        return
+    fi
+    [ -f "$m/boot.sh" ] || return
+    echo "$(date) run $mid (at-hub${2:+, $2})" >> "$EV/modules.log"
+    ( cd "$m" && cat "$m/boot.sh" | MODULE_DIR="$m" EVIDENCE="$EV" TVROOT_EARLY="$2" bash ) > "$EV/module-$mid.log" 2>&1
+    echo "$(date) $mid exit=$?" >> "$EV/modules.log"
+}
+
+# The bridge goes first, before the gate below, so management access is
+# there seconds after boot instead of minutes. With "early" its boot.sh
+# only queues the start. It runs in the background: if it hung anyway,
+# the gate and the module loop below would still run, and the loop starts
+# the bridge the plain way whenever it is not active by then.
+[ -d "$MODS/bridge-service" ] && run_module bridge-service early &
+
 # Boot-settle gate: AT-HUB fires at starter.target while activation jobs
 # are still queued; `systemctl stop` on a mid-activation unit BLOCKS until
 # that job drains (obs live: module loop stretched to ~2.5 min on 1720.7).
-# Proof/labels/bridge above are safe early; unit-touching modules wait for
-# the systemd job queue to empty (or a 150s cap) first.
+# Proof, labels and the bridge above are safe early; unit-touching modules
+# wait for the systemd job queue to empty (or a 150s cap) first.
 i=0
 while [ "$i" -lt 30 ] && [ "$(systemctl list-jobs --no-pager 2>/dev/null | wc -l)" -gt 1 ]; do
     sleep 5
@@ -99,23 +122,19 @@ if [ "$i" -gt 0 ]; then
     echo "$(date "+%Y-%m-%d %H:%M:%S") runner: waited $((i * 5))s for boot jobs to drain" >> "$EV/at-hub.log"
 fi
 
-# module loop. bridge-service/boot.sh rewrites the (tmpfs) bridge unit and
-# restarts the relay; telemetry modules mask their units - all idempotent.
+# module loop. Telemetry modules mask their units - all idempotent.
 # Skip this module: boot.sh here is an installer, not a per-boot action.
-MODS=/opt/usr/share/selfroot/modules
+# The bridge runs again only if the early start did not hold (a restart
+# would drop a session that is already connected).
 if [ -d "$MODS" ]; then
     for m in "$MODS"/*/; do
         [ -d "$m" ] || continue
         mid=$(basename "$m")
         [ "$mid" = "at-hub-persistence" ] && continue
-        if [ -f "$UI_STATE/disabled/$mid" ] || { [ -f "$m/disabled" ] && [ ! -f "$UI_STATE/enabled/$mid" ]; }; then
-            echo "$(date) skip $mid (disabled)" >> "$EV/modules.log"
+        if [ "$mid" = "bridge-service" ] && [ "$(systemctl is-active tvroot-bridge.service 2>/dev/null)" = active ]; then
             continue
         fi
-        [ -f "$m/boot.sh" ] || continue
-        echo "$(date) run $mid (at-hub)" >> "$EV/modules.log"
-        ( cd "$m" && cat "$m/boot.sh" | MODULE_DIR="$m" EVIDENCE="$EV" bash ) > "$EV/module-$mid.log" 2>&1
-        echo "$(date) $mid exit=$?" >> "$EV/modules.log"
+        run_module "$mid"
     done
 fi
 share_logs
