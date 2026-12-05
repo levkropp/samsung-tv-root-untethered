@@ -78,13 +78,25 @@ UI=/home/owner/share/tmp/sdk_tools/selfroot-ui/modules
 DEACTIVATED=/opt/usr/share/selfroot/.samsung-telemetry-off-deactivated-apps
 AUTORESTART_APPS="com.samsung.tv.acr com.samsung.tv.bixby-prov com.samsung.tv.cis-api-service-app org.tizen.ssoservice"
 # pkgcmd -D/-A on one app id. Which flag takes effect depends on where the
-# module loop runs (measured on an S95F): from the AT-HUB hook, `--uid 5001`
-# reports ok and changes nothing and only `--global` flips app_disable; in
-# the boot agent's sdb session `--uid 5001` is the one that works. Try both.
-# Fails with "Failed to get appinfo" when the app is already in that state.
+# module loop runs: on an S95F (Tizen 9), from the AT-HUB hook `--uid 5001`
+# reports ok and changes nothing and only `--global` flips app_disable,
+# while in the boot agent's sdb session `--uid 5001` is the one that works;
+# on a Q60B (Tizen 6.5), from a host-driven root session, `--global` is the
+# one that reports ok and changes nothing. Either flag can therefore
+# return success without doing anything, so both are always run: they
+# request the same state, making the inert one harmless. app_disabled()
+# checks the real row and gates every log/record line below.
+# pkgcmd fails with "Failed to get appinfo" when the app is already in
+# that state; that error is ignored here.
 app_state() {
-    pkgcmd "$1" -t app -n "$2" --global >/dev/null 2>&1 && return 0
+    pkgcmd "$1" -t app -n "$2" --global >/dev/null 2>&1
     pkgcmd "$1" -t app -n "$2" --uid 5001 >/dev/null 2>&1
+    return 0
+}
+app_disabled() {
+    [ "$(sqlite3 /opt/dbspace/.pkgmgr_parser.db \
+        "select app_disable from package_app_info where app_id=\"$1\";" \
+        2>/dev/null)" = "true" ]
 }
 chsmack -r -a 'User::App::Shared' /opt/usr/share/selfroot/modules 2>/dev/null
 
@@ -100,7 +112,8 @@ if [ -s "$UI/disabled/samsung-telemetry-off" ] || { [ -f "$MODULE_DIR/disabled" 
     if [ -s "$DEACTIVATED" ]; then
         while IFS= read -r a; do
             case "$a" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
-            app_state -A "$a" && echo "re-activated $a"
+            app_state -A "$a"
+            app_disabled "$a" || echo "re-activated $a"
         done < "$DEACTIVATED"
         rm -f "$DEACTIVATED"
     fi
@@ -152,13 +165,15 @@ done
 # Deactivate before the sweep below kills them, so amd refuses the
 # auto-restart instead of forking a new process.
 for a in $AUTORESTART_APPS; do
-    if app_state -D "$a"; then
+    app_state -D "$a"
+    if app_disabled "$a"; then
         echo "deactivated $a"
         grep -qx "$a" "$DEACTIVATED" 2>/dev/null || echo "$a" >> "$DEACTIVATED"
     fi
 done
 # voice-app: deactivate, and undo the rename done by <= 1.2.5 (see header).
-app_state -D org.tizen.voice-app && echo "deactivated org.tizen.voice-app"
+app_state -D org.tizen.voice-app
+app_disabled org.tizen.voice-app && echo "deactivated org.tizen.voice-app"
 VA=/opt/usr/apps/org.tizen.voice-app/bin/voice-app
 [ -f "$VA.tvroot-disabled" ] && [ ! -e "$VA" ] && mv "$VA.tvroot-disabled" "$VA" 2>/dev/null && echo "restored $VA"
 # binary rename floor: voice binaries stay renamed so aul launches fail.

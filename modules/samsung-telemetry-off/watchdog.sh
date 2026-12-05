@@ -11,6 +11,19 @@ UI=/home/owner/share/tmp/sdk_tools/selfroot-ui/modules
 LOG="$EVIDENCE/module-samsung-telemetry-off-watchdog.log"
 # App ids boot.sh deactivated in pkgmgr, one per line (see boot.sh).
 DEACTIVATED=/opt/usr/share/selfroot/.samsung-telemetry-off-deactivated-apps
+# Both pkgcmd scopes are always tried (either can report success without
+# changing anything depending on context - see boot.sh), and the row is
+# checked in pkgmgr before anything is logged.
+app_state() {
+    pkgcmd "$1" -t app -n "$2" --global >/dev/null 2>&1
+    pkgcmd "$1" -t app -n "$2" --uid 5001 >/dev/null 2>&1
+    return 0
+}
+app_disabled() {
+    [ "$(sqlite3 /opt/dbspace/.pkgmgr_parser.db \
+        "select app_disable from package_app_info where app_id=\"$1\";" \
+        2>/dev/null)" = "true" ]
+}
 while true; do
     if [ -s "$UI/disabled/samsung-telemetry-off" ] || { [ -f "$MODULE_DIR/disabled" ] && [ ! -s "$UI/enabled/samsung-telemetry-off" ]; }; then
         # Undo the persistent pkgmgr deactivations here: the boot runner
@@ -18,7 +31,10 @@ while true; do
         if [ -s "$DEACTIVATED" ]; then
             while IFS= read -r a; do
                 case "$a" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
-                { pkgcmd -A -t app -n "$a" --global >/dev/null 2>&1 || pkgcmd -A -t app -n "$a" --uid 5001 >/dev/null 2>&1; } && echo "$(date '+%T') watchdog re-activated $a (module disabled)" >> "$LOG"
+                app_state -A "$a"
+                if ! app_disabled "$a"; then
+                    echo "$(date '+%T') watchdog re-activated $a (module disabled)" >> "$LOG"
+                fi
             done < "$DEACTIVATED"
             rm -f "$DEACTIVATED"
         fi
