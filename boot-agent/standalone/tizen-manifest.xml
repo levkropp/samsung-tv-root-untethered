@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<manifest xmlns="http://tizen.org/ns/packages" api-version="8.0" package="org.tvroot.manager" version="5.13.0">
+    <profile name="tv" />
+    <description>TVRoot Manager</description>
+    <ui-application appid="org.tvroot.manager" exec="org.tvroot.manager.dll" launch_mode="single" multiple="false" nodisplay="false" on-boot="false" taskmanage="true" type="dotnet-inhouse">
+        <label>TVRoot Manager</label>
+    </ui-application>
+    <privileges>
+        <privilege>http://tizen.org/privilege/network.get</privilege>
+    </privileges>
+</manifest>

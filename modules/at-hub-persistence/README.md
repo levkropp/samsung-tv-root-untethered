@@ -105,12 +105,16 @@ manager never runs again (this also kills the HDMI popup for good):
    (`UpdateSupportedApps` deeplink, nodisplay svcapp) — that is stock
    behavior and shows nothing.
 
+The on-TV manager goes away with the squat. To keep one, install it under
+its own appid first: [boot-agent/standalone](../../boot-agent/standalone/README.md).
+
 ## Files
 
 - `hook.awk` — becomes `/opt/etc/parseinfo.sh`; gawk BEGIN block with the
   vendor write ported 1:1 plus the runner invocation
-- `runner.sh` — proof, SMACK labels, UI override snapshot, boot-settle gate,
-  module loop (skips this module)
+- `runner.sh` — proof, SMACK labels (evidence, markers, marker directories,
+  module logs), UI override snapshot, safe mode, boot-settle gate, module
+  loop (skips this module)
 - `boot.sh` — idempotent installer with backup/verify/rollback
 - `module.json` — module metadata
 - `parseinfo.sh.stock` — pristine vendor bytes (805, sha256 `c6369e7de…61d61`).

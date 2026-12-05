@@ -250,10 +250,11 @@ diagnostic mode: because it squats a preinstalled service app, the platform
 can surface its window when it expects Gaming Hub, and the UI timer/input
 logging then run over whatever is playing. `svcapp` boots identically and
 shows nothing (see “The three pieces”), so the clean split is a headless
-`svcapp` boot agent plus the manager as a separate on-demand app. Until the
-dedicated-appid migration lands, converting the squatted app to `svcapp`
-(`app_component='svcapp'`, `app_nodisplay='true'`) removes the window while
-keeping the proven boot trigger.
+`svcapp` boot agent plus the manager as a separate on-demand app. That app
+exists: [standalone/](standalone/README.md) builds this same manager under
+its own appid, without the chain. With the squat still in place, converting
+it to `svcapp` (`app_component='svcapp'`, `app_nodisplay='true'`) removes
+the window while keeping the proven boot trigger.
 
 Module toggles apply on the next boot because the root runner snapshots
 overrides before executing any module. The UI writes overrides under
@@ -272,9 +273,11 @@ plus the in-memory session events. `module.json` files are staged alongside
 
 ## Remaining work
 
-- **Dedicated appid.** A fresh `package_app_info` row + manifest dir +
-  `on-boot=true` instead of squatting `com.samsung.tv.ghservice`: no
-  collateral damage, clean uninstall. The SQL INSERT remains untested.
+- **Dedicated appid for the boot agent.** The manager now has one (see
+  [standalone/](standalone/README.md): by-hand registration, proven on an
+  S95F), without `on-boot` and without the chain. A boot agent on its own
+  appid with `on-boot=true` remains untested; the AT-HUB hook makes it
+  unnecessary where that hook works.
 - QR pairing and the desktop/Android wizard remain part of the companion-app
   milestone.
 

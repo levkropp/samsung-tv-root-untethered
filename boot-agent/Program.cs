@@ -118,7 +118,11 @@ public static class GhUIAgent
         {
             base.OnCreate();
             GhUIAgent.BuildUi();
+#if STANDALONE
+            GhUIAgent.RunStandalone();
+#else
             GhUIAgent.RunChain();
+#endif
         }
 
         protected override void OnResume()
@@ -854,6 +858,44 @@ public static class GhUIAgent
             return true;
         }
         catch { return false; }
+    }
+
+    // Standalone manager (own app id, opened from a tile): root comes from
+    // another persistence path (e.g. the at-hub-persistence hook), so this
+    // build never runs the chain. It only reports what the boot produced.
+    public static void RunStandalone()
+    {
+        Task.Run(() =>
+        {
+            try
+            {
+                string proof;
+                if (FreshProofThisBoot(out proof))
+                {
+                    try { Note("PROOF:\n" + proof, 1.0); } catch { }
+                    lock (Gate)
+                    {
+                        Banner = "ROOT ACQUIRED - UNTETHERED";
+                        BannerColor = new Color(0.2f, 1f, 0.3f, 1f);
+                        Progress = 1.0;
+                    }
+                }
+                else
+                {
+                    Note("no root proof from this boot yet (boot hook still running, or not installed)", 0);
+                    lock (Gate)
+                    {
+                        Banner = "NO ROOT PROOF THIS BOOT";
+                        BannerColor = new Color(1f, 0.8f, 0.2f, 1f);
+                    }
+                }
+                ProbeBridgeStatus();
+            }
+            catch (Exception error)
+            {
+                Note("manager error: " + error.GetType().Name + ": " + error.Message, 0);
+            }
+        });
     }
 
     public static void RunChain()
